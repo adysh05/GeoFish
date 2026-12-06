@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoFish AI — Self-Hosted Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120; --card: #111827; --border: #1f2937;
+      --accent: #06b6d4; --green: #10b981; --amber: #f59e0b; --red: #f87171;
+      --text: #f3f4f6; --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1180px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+             border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.5rem; color: var(--accent); }
+    .badge { background: #1e293b; border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; color: var(--muted); }
+
+    /* model bar */
+    .model-bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; background: var(--card);
+                 border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 20px; }
+    .model-group { display: flex; align-items: center; gap: 8px; }
+    .model-bar label { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+    .model-bar select { min-width: 210px; }
+    .model-note { font-size: 0.8rem; color: var(--muted); }
+
+    .tabs { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+    .tab-btn { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 10px 18px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    .tab-btn.active { background: var(--accent); color: #042f2e; border-color: var(--accent); }
+    .panel { display: none; }
+    .panel.active { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; }
+    @media (max-width: 850px) { .panel.active { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+    select, input[type="file"] { background: #0f172a; color: var(--text); border: 1px solid var(--border); padding: 8px 10px; border-radius: 8px; }
+    select:disabled { opacity: 0.5; }
+    input[type="range"] { accent-color: var(--accent); width: 130px; }
+    button.primary { background: var(--green); color: #022c22; border: none; padding: 9px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .preview-box { background: #020617; border: 1px dashed var(--border); border-radius: 10px; min-height: 360px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .preview-box img { max-width: 100%; max-height: 520px; display: block; }
+    .det-item { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .det-header { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px; }
+    .bar-bg { background: #1e293b; height: 7px; border-radius: 99px; overflow: hidden; margin: 4px 0 8px; }
+    .bar-fill { background: var(--accent); height: 100%; }
+    .sub { font-size: 0.82rem; color: var(--muted); }
+    .err { color: var(--red); font-size: 0.9rem; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .tag { display: inline-block; background: #1e293b; border: 1px solid var(--border); border-radius: 999px;
+           padding: 3px 10px; font-size: 0.78rem; color: var(--accent); }
+    .stat-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>GeoFish AI — Self-Hosted Console</h1>
+    <div id="sysBadge" class="badge">Loading model info...</div>
+  </header>
+
+  <!-- MODEL CHOICES (used by both tabs) -->
+  <div class="model-bar">
+    <div class="model-group">
+      <label for="modelSelect">Detector</label>
+      <select id="modelSelect" disabled><option>Loading…</option></select>
+    </div>
+    <div class="model-group">
+      <label for="classifierSelect">Classifier</label>
+      <select id="classifierSelect" disabled><option>Loading…</option></select>
+    </div>
+    <span class="model-note" id="modelNote"></span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('image', this)">Image Detection &amp; Recognition</button>
+    <button class="tab-btn" onclick="switchTab('video', this)">Live Video Pipeline</button>
+  </div>
+
+  <!-- IMAGE PANEL -->
+  <div id="imagePanel" class="panel active">
+    <div class="card">
+      <div class="controls">
+        <input type="file" id="imgInput" accept="image/*" />
+        <select id="modeSelect" onchange="syncModelState()">
+          <option value="pipeline">Detect &amp; Classify (YOLO + Classifier)</option>
+          <option value="classify">Classifier Only (Whole Image)</option>
+        </select>
+        <label class="sub" for="confRange">Detection confidence
+          <input type="range" id="confRange" min="0.05" max="0.9" step="0.05" value="0.25"
+                 oninput="document.getElementById('confVal').textContent = (+this.value).toFixed(2)" />
+          <span id="confVal">0.25</span>
+        </label>
+        <button class="primary" id="runImgBtn" onclick="runImageInference()">Analyze</button>
+      </div>
+      <div class="preview-box" id="imgPreview"><span class="sub">Upload an image to run inference</span></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Predictions</h3>
+      <div id="imgResults" class="sub">No predictions yet.</div>
+    </div>
+  </div>
+
+  <!-- VIDEO PANEL -->
+  <div id="videoPanel" class="panel">
+    <div class="card">
+      <div class="controls">
+        <input type="file" id="vidInput" accept="video/*" />
+        <button class="primary" id="runVidBtn" onclick="runVideoStream()">Start Live Stream</button>
+      </div>
+      <div class="sub" style="margin-bottom:12px">
+        Tip: after a video is uploaded, pick another detector or classifier above and press Start again
+        to replay the same video with that combination, no re-upload needed.
+      </div>
+      <div class="preview-box" id="vidPreview"><span class="sub">Upload a video (MP4/AVI) to start detector + classifier tracking</span></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Live Species Counter</h3>
+      <div id="liveStats" class="sub">Waiting for video stream...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let statsTimer = null;
+  let detectorsAvailable = false;
+  let classifiersAvailable = false;
+  let uploadedVideo = null;     // { key, id } so the same file isn't uploaded twice
+  let modelLabels = {};         // detector id -> display label
+  let classifierLabels = {};    // classifier id -> display label
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  async function errorText(res) {
+    try { const j = await res.json(); return j.detail || JSON.stringify(j); }
+    catch { return `${res.status} ${res.statusText}`; }
+  }
+
+  // ---------- startup: system info + detector & classifier lists ----------
+  fetch("/api/info").then(r => r.json()).then(d => {
+    const nDet = (d.detectors || []).length;
+    const nClf = (d.classifiers || []).length;
+    const clfText = nClf ? `${nClf} ready` : (d.classifier_arch || "none");
+    $("sysBadge").textContent =
+      `Classifiers: ${clfText} | Detectors: ${nDet ? nDet + " ready" : "none"} | ${d.device.toUpperCase()}`;
+  }).catch(() => { $("sysBadge").textContent = "Server info unavailable"; });
+
+  fetch("/api/models").then(r => r.json()).then(d => {
+    const sel = $("modelSelect");
+    detectorsAvailable = d.models.length > 0;
+    modelLabels = Object.fromEntries(d.models.map(m => [m.id, m.label]));
+    if (!detectorsAvailable) {
+      sel.innerHTML = `<option>No detectors found</option>`;
+      $("modelNote").textContent = "Add .pt files to models/detectors/ on the server. Only whole-image classification works.";
+      $("modeSelect").value = "classify";
+      $("modeSelect").querySelector('option[value="pipeline"]').disabled = true;
+      $("runVidBtn").disabled = true;
+    } else {
+      sel.innerHTML = d.models.map(m =>
+        `<option value="${esc(m.id)}" ${m.id === d.default ? "selected" : ""}>${esc(m.label)}${m.id === d.default ? " (default)" : ""} · ${m.size_mb} MB</option>`
+      ).join("");
+      sel.disabled = false;
+      $("modelNote").textContent = "The first request with a model is slower while it loads.";
+    }
+    syncModelState();
+  }).catch(() => {
+    $("modelSelect").innerHTML = `<option>Could not load detectors</option>`;
+  });
+
+  fetch("/api/classifiers").then(r => r.json()).then(d => {
+    const sel = $("classifierSelect");
+    const list = d.classifiers || [];
+    classifiersAvailable = list.length > 0;
+    classifierLabels = Object.fromEntries(list.map(c => [c.id, c.label]));
+    if (!classifiersAvailable) {
+      sel.innerHTML = `<option>No classifiers found</option>`;
+      $("runImgBtn").disabled = true;
+      $("runVidBtn").disabled = true;
+    } else {
+      sel.innerHTML = list.map(c =>
+        `<option value="${esc(c.id)}" ${c.id === d.default ? "selected" : ""}>${esc(c.label)}${c.id === d.default ? " (default)" : ""} · ${c.size_mb} MB</option>`
+      ).join("");
+      sel.disabled = false;
+    }
+    syncModelState();
+  }).catch(() => {
+    $("classifierSelect").innerHTML = `<option>Could not load classifiers</option>`;
+  });
+
+  function syncModelState() {
+    // the detector is not used when classifying the whole image
+    $("modelSelect").disabled = !detectorsAvailable || ($("modeSelect").value === "classify" && isImageTab());
+    $("classifierSelect").disabled = !classifiersAvailable;
+  }
+  function isImageTab() { return $("imagePanel").classList.contains("active"); }
+
+  function switchTab(tab, btn) {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    $(tab + "Panel").classList.add("active");
+    syncModelState();
+  }
+
+  // ---------- image ----------
+  async function runImageInference() {
+    const file = $("imgInput").files[0];
+    if (!file) return alert("Please select an image first.");
+    const btn = $("runImgBtn");
+    const out = $("imgResults");
+    btn.disabled = true; btn.textContent = "Running...";
+
+    const mode = $("modeSelect").value;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("mode", mode);
+    fd.append("conf", $("confRange").value);
+    if (mode === "pipeline" && detectorsAvailable) fd.append("model", $("modelSelect").value);
+    if (classifiersAvailable) fd.append("classifier", $("classifierSelect").value);
+
+    try {
+      const res = await fetch("/api/predict-image", { method: "POST", body: fd });
+      if (!res.ok) { out.innerHTML = `<p class="err">${esc(await errorText(res))}</p>`; return; }
+      const data = await res.json();
+      $("imgPreview").innerHTML = `<img src="${data.annotated_image}" />`;
+
+      const detTag = data.model_used
+        ? `<span class="tag">Detector: ${esc(modelLabels[data.model_used] || data.model_used)}</span>`
+        : `<span class="tag">Whole-image classification</span>`;
+      const clfUsed = data.classifier_used || $("classifierSelect").value;
+      const clfTag = clfUsed
+        ? `<span class="tag">Classifier: ${esc(classifierLabels[clfUsed] || clfUsed)}</span>`
+        : "";
+      const used = `<div class="tag-row">${detTag}${clfTag}</div>`;
+
+      if (!data.detections.length) {
+        out.innerHTML = used + `<p class="sub">No fish detected by the selected detector. Lower the detection confidence, try another model, or switch to "Classifier Only" for tightly cropped images.</p>`;
+      } else {
+        out.innerHTML = used + data.detections.map(d => `
+          <div class="det-item">
+            <div class="det-header"><span>#${d.id} ${esc(d.species)}</span><span style="color:#10b981">${d.confidence}%</span></div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${d.confidence}%"></div></div>
+            <div class="sub">Top-3: ${d.top3.map(t => `${esc(t.species)} (${t.confidence}%)`).join(" · ")}</div>
+          </div>
+        `).join("");
+      }
+    } catch (e) {
+      out.innerHTML = `<p class="err">Request failed: ${esc(e.message)}</p>`;
+    } finally {
+      btn.disabled = !classifiersAvailable;
+      btn.textContent = "Analyze";
+    }
+  }
+
+  // ---------- video ----------
+  async function runVideoStream() {
+    const file = $("vidInput").files[0];
+    if (!file && !uploadedVideo) return alert("Please select a video file.");
+    const btn = $("runVidBtn");
+    const stats = $("liveStats");
+    btn.disabled = true;
+
+    try {
+      const key = file ? `${file.name}|${file.size}|${file.lastModified}` : null;
+      if (file && (!uploadedVideo || uploadedVideo.key !== key)) {
+        btn.textContent = "Uploading...";
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/upload-video", { method: "POST", body: fd });
+        if (!res.ok) { stats.innerHTML = `<p class="err">${esc(await errorText(res))}</p>`; return; }
+        uploadedVideo = { key, id: (await res.json()).video_id };
+      }
+
+      const model = $("modelSelect").value;
+      const classifier = $("classifierSelect").value;
+      const qs = new URLSearchParams({ model, classifier, t: Date.now() });
+      $("vidPreview").innerHTML = `<img src="/api/video-stream/${uploadedVideo.id}?${qs.toString()}" />`;
+
+      if (statsTimer) clearInterval(statsTimer);
+      statsTimer = setInterval(async () => {
+        try {
+          const s = await (await fetch("/api/live-stats")).json();
+          const rows = Object.entries(s.species_counts)
+            .map(([k, v]) => `<div class="stat-row"><span>${esc(k)}</span><strong>${v}</strong></div>`).join("");
+          stats.innerHTML = `
+            <div class="stat-row"><span>Detector</span><strong>${esc(s.model || "—")}</strong></div>
+            <div class="stat-row"><span>Classifier</span><strong>${esc(s.classifier || "—")}</strong></div>
+            <div class="stat-row"><span>Status</span><strong>${esc(s.status.toUpperCase())}</strong></div>
+            <div class="stat-row"><span>Active Tracked Fish</span><strong style="color:#10b981">${s.active_count}</strong></div>
+            ${rows}
+            <div class="stat-row"><span>Unsure</span><strong style="color:#f59e0b">${s.unsure}</strong></div>
+          `;
+        } catch (e) { /* server briefly busy: keep the last numbers */ }
+      }, 600);
+    } catch (e) {
+      stats.innerHTML = `<p class="err">Request failed: ${esc(e.message)}</p>`;
+    } finally {
+      btn.disabled = !detectorsAvailable || !classifiersAvailable;
+      btn.textContent = "Start Live Stream";
+    }
+  }
+</script>
+</body>
+</html>
